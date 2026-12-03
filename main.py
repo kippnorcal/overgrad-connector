@@ -45,25 +45,6 @@ parser.add_argument(
     dest="grad_year",
 )
 parser.add_argument(
-    "--delete-records",
-    help="Identifies records in DW that no longer exist in API and deletes them",
-    dest="delete_records",
-    action="store_true"
-)
-parser.add_argument(
-    "--updated-since",
-    help="Date to get updates since; YYYY-MM-DD format; Will not run if the --delete-records arg is also used",
-    default=None,
-    dest="updated_since",
-)
-parser.add_argument(
-    "--recent-updates",
-    help="Gets last updated date from table; Queries api by that date; Will not run if the --delete-records arg "
-         "is also used",
-    dest="recent_updates",
-    action="store_true"
-)
-parser.add_argument(
     "--max-delete-pct",
     help="Only used with --delete-records. Aborts deletion for an endpoint if more than this percent of its "
          "DW records would be deleted; default 10",
@@ -153,11 +134,7 @@ def _record_updates(endpoints: List[Endpoint]):
 def main():
     notifications.extend_job_name(f" - {args.grad_year}")
     endpoints = _setup_endpoints()
-    if args.delete_records:
-        notifications.extend_job_name(" - delete records")
-        _delete_records(endpoints)
-    else:
-        _record_updates(endpoints)
+    _record_updates(endpoints)
 
 
 if __name__ == "__main__":
