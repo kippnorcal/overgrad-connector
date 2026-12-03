@@ -133,9 +133,6 @@ def _setup_endpoints() -> List[Endpoint]:
 def _record_updates(endpoints: List[Endpoint]):
     university_id_queue = set()
 
-    if args.recent_updates:
-        last_updated_dates = _get_recent_table_updates_dates()
-
     for endpoint in endpoints:
         logging.info(f"Loading data from {endpoint.name}")
         if endpoint.name == "universities":
@@ -147,17 +144,7 @@ def _record_updates(endpoints: List[Endpoint]):
                 logging.info("No university IDs in queue to load.")
         else:
             if endpoint.has_grad_year:
-                date_filter = None
-                if endpoint.date_filter:
-                    if args.updated_since is not None:
-                        try:
-                            date_filter = _validate_date_format(args.updated_since)
-                        except ValueError as e:
-                            logging.error(str(e))
-                            sys.exit(1)
-                    elif args.recent_updates:
-                        date_filter = last_updated_dates.get(endpoint.name)
-                api = OvergradAPIPaginator(endpoint.name, args.grad_year, date_filter)
+                api = OvergradAPIPaginator(endpoint.name, args.grad_year)
             else:
                 api = OvergradAPIPaginator(endpoint.name)
             run_record_processing(endpoint, api, university_id_queue, args.grad_year)
