@@ -64,8 +64,10 @@ against the previously published load: by default the new load must have between
 Set `min_ratio` / `max_ratio` on an endpoint in `utils/config.py` to change this. A table that fails the check
 keeps pointing at its previous load and the job sends an error notification.
 
-After a table is published, all but the 7 newest `load_id` folders for that endpoint and year are deleted. The
-folder the table pointed at before the run is always kept, for rollback with `rollback_parquet_load`.
+After a table is published, old `load_id` folders for that endpoint and year are deleted with gbq-connector's
+`prune_parquet_loads`. It keeps 7 loads (the published one and the 6 before it), any loads newer than the published
+one, and the folder the table pointed at before the run, for rollback with `rollback_parquet_load`. If pruning
+fails, a warning is logged and the run still succeeds.
 
 Schools and custom fields are not filtered by grad year; they are reloaded in every grad-year run.
 

@@ -1,20 +1,17 @@
 import logging
 import os
-import re
 from typing import List
 
-from gbq_connector import CloudStorageClient
 from gbq_connector import PromotionError
+from gbq_connector import PruneError
 from gbq_connector import promote_parquet_load
+from gbq_connector import prune_parquet_loads
 
 from utils.parquet_writer import ParquetBuffer
 
-# Number of load_id folders kept per endpoint and grad year; older ones are deleted after a successful publish
+# Number of loads kept per endpoint and grad year, counting the published load and those older than it.
+# Older load_id folders are deleted after a successful publish.
 LOADS_TO_KEEP = 7
-
-_LOAD_ID_PATTERN = re.compile(r"load_id=([A-Za-z0-9_]+)/")
-
-cloud_storage = CloudStorageClient()
 
 
 def _table_name(buffer: ParquetBuffer) -> str:
@@ -23,30 +20,27 @@ def _table_name(buffer: ParquetBuffer) -> str:
     return f"{project}.{dataset}.overgrad_{buffer.gcs_folder}_{buffer.grad_year}"
 
 
-def _cleanup_old_loads(buffer: ParquetBuffer, protected_uris: List[str]) -> None:
-    """Delete old load_id folders, keeping the newest LOADS_TO_KEEP and any the previous table pointed at."""
-    bucket = os.getenv("BUCKET")
-    load_ids = set()
-    for blob in cloud_storage.list_blobs(bucket, f"{buffer.prefix_root}/"):
-        match = _LOAD_ID_PATTERN.search(blob.name)
-        if match:
-            load_ids.add(match.group(1))
-
-    protected = {m.group(1) for uri in protected_uris for m in [_LOAD_ID_PATTERN.search(uri)] if m}
-    protected.add(buffer.load_id)
-
-    # load_ids are UTC timestamps (YYYYMMDDTHHMMSS), so sorting them sorts by time
-    for load_id in sorted(load_ids, reverse=True)[LOADS_TO_KEEP:]:
-        if load_id in protected:
-            continue
-        cloud_storage.delete_folder(bucket, f"{buffer.prefix_root}/load_id={load_id}/")
-        logging.info(f"Deleted old load {buffer.prefix_root}/load_id={load_id}")
+def _prune_old_loads(buffer: ParquetBuffer, table: str, previous_uris: List[str]) -> None:
+    """Delete old load folders. A failure here is logged but does not fail the run: the data is already published."""
+    try:
+        deleted = prune_parquet_loads(
+            os.getenv("BUCKET"),
+            buffer.prefix_root,
+            table,
+            keep=LOADS_TO_KEEP,
+            protect_uris=previous_uris,
+        )
+    except PruneError as e:
+        logging.warning(f"Could not prune old loads for {table}: {e}")
+        return
+    if deleted:
+        logging.info(f"Pruned {len(deleted)} old load(s) for {table}")
 
 
 def publish_loads(buffers: List[ParquetBuffer]) -> None:
     """
-    Promote each buffer's load to its external table (overgrad_<gcs_folder>_<grad_year>). Every table is
-    attempted; if any fail validation the rest are still published and an error is raised at the end.
+    Promote each buffer's load to its external table (overgrad_<gcs_folder>_<grad_year>), then prune old loads.
+    Every table is attempted; if any fail validation the rest are still published and an error is raised at the end.
     """
     failures = []
     for buffer in buffers:
@@ -65,7 +59,7 @@ def publish_loads(buffers: List[ParquetBuffer]) -> None:
             logging.error(f"Failed to publish {table}: {e}")
             failures.append(f"{table}: {e}")
             continue
-        _cleanup_old_loads(buffer, previous_uris)
+        _prune_old_loads(buffer, table, previous_uris)
 
     if failures:
         raise RuntimeError("Some tables were not published:\n" + "\n".join(failures))
