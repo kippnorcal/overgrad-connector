@@ -4,7 +4,7 @@ from typing import List, Union
 from entities.endpoints import Endpoint
 from entities.overgrad_api import OvergradAPIPaginator
 from utils import helpers
-from utils.parquet_writer import ParquetBuffer
+from entities.parquet_writer import ParquetBuffer
 
 
 def _flatten_custom_fields(record: dict, endpoint: Endpoint) -> List[dict]:

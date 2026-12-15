@@ -11,10 +11,10 @@ from entities.endpoints import create_endpoint_object
 from entities.endpoints import Endpoint
 from entities.overgrad_api import OvergradAPIPaginator
 from entities.overgrad_api import OvergradAPIFetchRecord
+from entities.parquet_writer import ParquetBuffer
 from utils.config import OVERGRAD_ENDPOINT_CONFIGS
 from utils import helpers
-from utils.parquet_writer import ParquetBuffer
-from utils.publish import publish_loads
+from workflows.publish_data_load import publish_loads
 from workflows.process_paginated_records import run_record_processing
 
 
