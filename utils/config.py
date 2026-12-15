@@ -56,7 +56,7 @@ OVERGRAD_ENDPOINT_CONFIGS = [
             "academics_projected_act",
             "academics_projected_sat",
             "academics_act_superscore",
-            "cademics_sat_superscore",
+            "academics_sat_superscore",
             "academics_highest_act",
             "academics_highest_preact",
             "academics_highest_preact_8_9",
