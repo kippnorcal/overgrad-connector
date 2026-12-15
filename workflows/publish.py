@@ -7,7 +7,7 @@ from gbq_connector import PruneError
 from gbq_connector import promote_parquet_load
 from gbq_connector import prune_parquet_loads
 
-from utils.parquet_writer import ParquetBuffer
+from entities.parquet_writer import ParquetBuffer
 
 # Number of loads kept per endpoint and grad year, counting the published load and those older than it.
 # Older load_id folders are deleted after a successful publish.
