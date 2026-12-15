@@ -1,26 +1,26 @@
 """
-Here is an explanation of the keys for teh items in the list below:
+Here is an explanation of the keys for the items in the list below:
     name: String - Name of the endpoint.
-    gcs_folder: String - The folder where files will be saved on Google Cloud Storage.
-    file_name_prefix: String - The prefix for the ndjson files that each record is stored in.
-    fields: Set - List of fields to filter out any unexpected fields and to verify all of teh fields are present.
-    has_university_id: Bool - Indicates if teh data contains University IDs
-    date_filter: Bool - To indicate if the API endpoint can be filtered by date
+    gcs_folder: String - The GCS folder for the Parquet files; also names the BigQuery external table
+        (overgrad_<gcs_folder>_<grad_year>).
+    fields: Set - The columns written to Parquet. Unexpected fields are dropped and missing ones are written as null.
+    has_university_id: Bool - Indicates if the data contains University IDs
+    has_grad_year: Bool - Indicates if the API endpoint can be filtered by grad year
     nested_fields: List - A list of nested field in the data. This is used to flatten the data. Not all have this.
+    min_ratio / max_ratio: Float - Optional. Bounds for the publish row-count check (new rows / published rows).
+        Defaults to 0.75 / 1.50.
     custom_field: Dict - Indicates there are nested fields in the data. This data will be parsed out.
         custom_field.field_name: String - Key of the custom field.
-        custom_field.gcs_folder: String - The folder where the custom field files will be saved on Google Cloud Storage.
-        custom_field.file_name_prefix: String - The prefix for the ndjson files that each custom field record is stored in.
-        custom_field.fields: Set - List of fields to filter out any unexpected fields and to verify all of teh fields are present.
+        custom_field.gcs_folder: String - Same as gcs_folder, for the custom field rows.
+        custom_field.fields: Set - Same as fields, for the custom field rows.
+        custom_field.min_ratio / custom_field.max_ratio: Float - Optional, as above.
 """
 
 OVERGRAD_ENDPOINT_CONFIGS = [
     {
         "name": "schools",
         "gcs_folder": "schools",
-        "file_name_prefix": "school",
         "has_university_id": False,
-        "date_filter": False,
         "has_grad_year": False,
         "fields": {
             "id",
@@ -31,9 +31,7 @@ OVERGRAD_ENDPOINT_CONFIGS = [
     {
         "name": "students",
         "gcs_folder": "students",
-        "file_name_prefix": "student",
         "has_university_id": False,
-        "date_filter": True,
         "has_grad_year": True,
         "fields": {
             "id",
@@ -96,7 +94,6 @@ OVERGRAD_ENDPOINT_CONFIGS = [
         "custom_field": {
             "field_name": "custom_field_values",
             "gcs_folder": "students_custom_fields",
-            "file_name_prefix": "students_custom_fields",
             "fields": {
                 "id",
                 "custom_field_id",
@@ -108,9 +105,7 @@ OVERGRAD_ENDPOINT_CONFIGS = [
     {
         "name": "admissions",
         "gcs_folder": "admissions",
-        "file_name_prefix": "admission",
         "has_university_id": True,
-        "date_filter": True,
         "has_grad_year": True,
         "fields": {
             "id",
@@ -167,7 +162,6 @@ OVERGRAD_ENDPOINT_CONFIGS = [
         "custom_field": {
             "field_name": "custom_field_values",
             "gcs_folder": "admissions_custom_fields",
-            "file_name_prefix": "admissions_custom_fields",
             "fields": {
                 "id",
                 "custom_field_id",
@@ -179,9 +173,7 @@ OVERGRAD_ENDPOINT_CONFIGS = [
     {
         "name": "followings",
         "gcs_folder": "followings",
-        "file_name_prefix": "following",
         "has_university_id": True,
-        "date_filter": True,
         "has_grad_year": True,
         "fields": {
             "id",
@@ -205,9 +197,7 @@ OVERGRAD_ENDPOINT_CONFIGS = [
     {
         "name": "universities",
         "gcs_folder": "universities",
-        "file_name_prefix": "university",
         "has_university_id": False,
-        "date_filter": False,
         "has_grad_year": False,
         "fields": {
             "id",
@@ -222,9 +212,7 @@ OVERGRAD_ENDPOINT_CONFIGS = [
     {
         "name": "custom_fields",
         "gcs_folder": "custom_fields",
-        "file_name_prefix": "custom_field",
         "has_university_id": False,
-        "date_filter": True,
         "has_grad_year": False,
         "fields": {
             "id",
@@ -242,16 +230,14 @@ OVERGRAD_ENDPOINT_CONFIGS = [
         "custom_field": {
             "field_name": "custom_field_options",
             "gcs_folder": "custom_field_options",
-            "file_name_prefix": "custom_field_option",
-            "fields": [
+            "fields": {
                 "custom_field_id",
                 "id",
                 "object",
                 "created_at",
                 "updated_at",
-                "custom_field_id",
                 "label"
-            ]
+            }
         }
     }
 ]
