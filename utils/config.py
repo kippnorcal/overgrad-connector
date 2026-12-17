@@ -1,11 +1,13 @@
 """
 Here is an explanation of the keys for the items in the list below:
     name: String - Name of the endpoint.
-    gcs_folder: String - The GCS folder for the Parquet files; also names the BigQuery external table
-        (overgrad_<gcs_folder>_<grad_year>).
+    gcs_folder: String - The GCS folder for the Parquet files; also names the BigQuery table
+        (<TABLE_NAME_BASE><gcs_folder>).
     fields: Set - The columns written to Parquet. Unexpected fields are dropped and missing ones are written as null.
     has_university_id: Bool - Indicates if the data contains University IDs
-    has_grad_year: Bool - Indicates if the API endpoint can be filtered by grad year
+    has_grad_year: Bool - Indicates if the API endpoint can be filtered by grad year. Grad-year data (these endpoints,
+        their custom fields, and universities) is published to the grad_year partition of its table; the rest is
+        shared by every grad year and replaces its whole table.
     nested_fields: List - A list of nested field in the data. This is used to flatten the data. Not all have this.
     min_ratio / max_ratio: Float - Optional. Bounds for the publish row-count check (new rows / published rows).
         Defaults to 0.75 / 1.50.
@@ -15,6 +17,11 @@ Here is an explanation of the keys for the items in the list below:
         custom_field.fields: Set - Same as fields, for the custom field rows.
         custom_field.min_ratio / custom_field.max_ratio: Float - Optional, as above.
 """
+
+TABLE_NAME_BASE = "test_base_overgrad__"
+
+# Start of every GCS path the job writes: <GCS_PREFIX><gcs_folder>/... In prod this is "overgrad/".
+GCS_PREFIX = "overgrad/TEST_"
 
 OVERGRAD_ENDPOINT_CONFIGS = [
     {

@@ -9,7 +9,7 @@ requests = "*"
 pandas = "*"
 pyarrow = "*"
 tenacity = "*"
-gbq-connector = ">=7.0"
+gbq-connector = ">=7.1"
 
 [dev-packages]
 

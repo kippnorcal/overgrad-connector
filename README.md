@@ -55,21 +55,50 @@ year. Records are written to Google Cloud Storage as Parquet, one folder per run
 gs://<BUCKET>/overgrad/<gcs_folder>/grad_year=<YYYY>/load_id=<YYYYMMDDTHHMMSS>/part-00000.parquet
 ```
 
+Schools, custom fields and custom field options are the same for every grad year, so they have no
+`grad_year=` folder and every grad-year run writes to the same place:
+
+```
+gs://<BUCKET>/overgrad/<gcs_folder>/load_id=<YYYYMMDDTHHMMSS>/part-00000.parquet
+```
+
 All columns are written as strings, and nested values (lists and objects) as JSON text; cast them in dbt.
 
-Once every endpoint is written, each one is published to its own BigQuery external table,
-`<GBQ_PROJECT>.<GBQ_DATASET>.overgrad_<gcs_folder>_<YYYY>` (for example `overgrad_students_2026`), using
-`promote_parquet_load` from gbq-connector. Before a table is repointed at the new load, the row count is checked
-against the previously published load: by default the new load must have between 0.75x and 1.5x as many rows.
-Set `min_ratio` / `max_ratio` on an endpoint in `utils/config.py` to change this. A table that fails the check
-keeps pointing at its previous load and the job sends an error notification.
+### Publishing to BigQuery
 
-After a table is published, old `load_id` folders for that endpoint and year are deleted with gbq-connector's
-`prune_parquet_loads`. It keeps 7 loads (the published one and the 6 before it), any loads newer than the published
-one, and the folder the table pointed at before the run, for rollback with `rollback_parquet_load`. If pruning
-fails, a warning is logged and the run still succeeds.
+Once every endpoint is written, each one is published to one **native** BigQuery table per endpoint,
+`<GBQ_PROJECT>.<GBQ_DATASET>.<TABLE_NAME_BASE><gcs_folder>` (`TABLE_NAME_BASE` is set in `utils/config.py`), using
+`promote_parquet_partition` from gbq-connector. Every table gets a `load_id` column holding the load each row came
+from.
 
-Schools and custom fields are not filtered by grad year; they are reloaded in every grad-year run.
+- **Grad-year data** (students, admissions, followings, universities and the student and admission custom fields)
+  goes to a table partitioned on an added `grad_year` column. A run replaces only its own grad year's partition,
+  in one step, so other years are never touched and runs for different grad years can run at the same time.
+- **Shared data** (schools, custom fields, custom field options) goes to an unpartitioned table that each run
+  replaces whole.
+
+Before publishing, the load's row count is checked against what is currently published for that grad year (or
+the whole table): by default the new load must have between 0.75x and 1.5x as many rows. Set `min_ratio` /
+`max_ratio` on an endpoint in `utils/config.py` to change this. The first load of a grad year has no check. A load
+that fails the check is not published: the table keeps the previous load and the job sends an error notification.
+
+After a table is published, old `load_id` folders are deleted with gbq-connector's `prune_partition_loads`. It keeps
+7 loads (the published one and the 6 before it), any loads newer than the published one, and the load that was
+published before the run.
+
+To roll back a grad year to an older load, publish that load again with the size check turned off:
+
+```python
+from gbq_connector import promote_parquet_partition
+
+promote_parquet_partition(
+    "<older load_id>", "<BUCKET>", "overgrad/students/grad_year=2026",
+    "<GBQ_PROJECT>.<GBQ_DATASET>.<TABLE_NAME_BASE>students", 2026,
+    min_ratio=0, max_ratio=float("inf"),
+)
+```
+
+For shared data, use the prefix without `grad_year=` and pass `None` as the partition value.
 
 ## Running the Job
 
