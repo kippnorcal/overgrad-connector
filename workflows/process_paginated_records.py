@@ -1,9 +1,10 @@
 import logging
-from typing import List
+from typing import List, Union
 
 from entities.endpoints import Endpoint
 from entities.overgrad_api import OvergradAPIPaginator
 from utils import helpers
+from entities.parquet_writer import ParquetBuffer
 
 
 def _flatten_custom_fields(record: dict, endpoint: Endpoint) -> List[dict]:
@@ -38,18 +39,11 @@ def _flatten_custom_fields(record: dict, endpoint: Endpoint) -> List[dict]:
     return flattened
 
 
-def _process_custom_fields(record: dict, endpoint: Endpoint, grad_year: str):
+def _process_custom_fields(record: dict, endpoint: Endpoint, custom_field_buffer: ParquetBuffer) -> int:
     custom_field_records = _flatten_custom_fields(record, endpoint)
-    if custom_field_records:
-        filtered_custom_fields = []
-        for custom_field in custom_field_records:
-            filtered_custom_field = {k: v for k, v in custom_field.items() if k in endpoint.custom_field.fields}
-            filtered_custom_fields.append(filtered_custom_field)
-        if endpoint.has_grad_year:
-            helpers.load_to_cloud_storage(filtered_custom_fields, endpoint.custom_field, grad_year)
-        else:
-            helpers.load_to_cloud_storage(filtered_custom_fields, endpoint.custom_field)
-        return len(filtered_custom_fields)
+    for custom_field in custom_field_records:
+        custom_field_buffer.add(custom_field)
+    return len(custom_field_records)
 
 
 def _flatten_nested_fields(parent_field_name: str, child_fields: dict) -> dict:
@@ -68,7 +62,13 @@ def _process_nested_fields(record: dict, endpoint: Endpoint) -> None:
             record.update(flattened_fields)
 
 
-def run_record_processing(endpoint: Endpoint, api: OvergradAPIPaginator, university_id_queue: set, grad_year: str) -> None:
+def run_record_processing(
+        endpoint: Endpoint,
+        api: OvergradAPIPaginator,
+        university_id_queue: set,
+        buffer: ParquetBuffer,
+        custom_field_buffer: Union[ParquetBuffer, None] = None,
+) -> None:
     custom_field_count = 0
     for record in api.call_endpoint():
         if endpoint.nested_fields is not None:
@@ -76,16 +76,13 @@ def run_record_processing(endpoint: Endpoint, api: OvergradAPIPaginator, univers
         if endpoint.has_university_id:
             uni_id = record.get("university_id")
             if uni_id is not None:
-                university_id_queue.add(record.get("university_id"))
-        if endpoint.custom_field is not None:
-            count = _process_custom_fields(record, endpoint, grad_year)
-            if count is not None:
-                custom_field_count += count
-        cleaned_record = helpers.clean_record_fields(record, endpoint)
-        if endpoint.has_grad_year:
-            helpers.load_to_cloud_storage(cleaned_record, endpoint, grad_year)
-        else:
-            helpers.load_to_cloud_storage(cleaned_record, endpoint)
+                university_id_queue.add(uni_id)
+        if custom_field_buffer is not None:
+            custom_field_count += _process_custom_fields(record, endpoint, custom_field_buffer)
+        buffer.add(helpers.clean_record_fields(record, endpoint))
+
+    buffer.flush()
     logging.info(f"Loaded {api.record_count} records from {endpoint.name}")
-    if custom_field_count > 0:
+    if custom_field_buffer is not None:
+        custom_field_buffer.flush()
         logging.info(f"Loaded {custom_field_count} custom field rows from {endpoint.name}")

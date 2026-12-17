@@ -1,13 +1,16 @@
 from io import BytesIO
 import json
 import os
-from typing import Union
+from typing import Set
 
 from gbq_connector import CloudStorageClient
 
-from entities.endpoints import CustomField
-from entities.endpoints import Endpoint
+from utils.config import GCS_PREFIX
 
+# Universities are stored as one ndjson file per university, read by an external table:
+# overgrad/universities/university__<id>.ndjson
+UNIVERSITY_FILE_PREFIX = "university"
+UNIVERSITY_FILE_EXTENSION = ".ndjson"
 
 cloud_storage = CloudStorageClient()
 
@@ -20,29 +23,25 @@ def clean_record_fields(record, endpoint):
     return {k: v for k, v in record.items() if k in endpoint.fields}
 
 
-def load_to_cloud_storage(
-        data: Union[dict, list],
-        endpoint: Union[Endpoint, CustomField],
-        grad_year: Union[None, str] = None
-) -> None:
-    record_id = None
-    if isinstance(endpoint, CustomField):
-        record_id = data[0]["id"]
-    if isinstance(endpoint, Endpoint):
-        record_id = data["id"]
+def university_folder(gcs_folder: str) -> str:
+    return f"{GCS_PREFIX}{gcs_folder}"
 
-    if isinstance(data, dict):
-        data = [data]
 
-    # Create ndjson file object in memory
-    ndjson_lines = [json.dumps(record) for record in data]
-    ndjson_content = "\n".join(ndjson_lines).encode('utf-8')
-    file_obj = BytesIO(ndjson_content)
+def existing_university_ids(gcs_folder: str) -> Set[str]:
+    """IDs of the universities that already have an ndjson file in GCS, as strings."""
+    folder = university_folder(gcs_folder) + "/"
+    name_prefix = f"{folder}{UNIVERSITY_FILE_PREFIX}__"
+    ids = set()
+    for blob in cloud_storage.list_blobs(os.getenv("BUCKET"), folder, UNIVERSITY_FILE_EXTENSION):
+        # Only files directly in the folder, named university__<id>.ndjson
+        if blob.name.startswith(name_prefix) and "/" not in blob.name[len(folder):]:
+            ids.add(blob.name[len(name_prefix):-len(UNIVERSITY_FILE_EXTENSION)])
+    return ids
 
-    # Load to Google Cloud Storage
-    if grad_year is not None:
-        blob_name = f"overgrad/{endpoint.gcs_folder}/{grad_year}/{endpoint.file_name_prefix}__{record_id}.ndjson"
-    else:
-        blob_name = f"overgrad/{endpoint.gcs_folder}/{endpoint.file_name_prefix}__{record_id}.ndjson"
-    bucket = os.getenv("BUCKET")
-    cloud_storage.load_in_memory_file_to_cloud(bucket, blob_name, file_obj)
+
+def write_university_ndjson(record: dict, gcs_folder: str) -> str:
+    """Write one university as a single-line ndjson file; returns the blob name."""
+    blob_name = f"{university_folder(gcs_folder)}/{UNIVERSITY_FILE_PREFIX}__{record['id']}{UNIVERSITY_FILE_EXTENSION}"
+    file_obj = BytesIO(json.dumps(record).encode("utf-8"))
+    cloud_storage.load_in_memory_file_to_cloud(os.getenv("BUCKET"), blob_name, file_obj)
+    return blob_name

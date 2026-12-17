@@ -46,41 +46,84 @@ Run the following command from the repo's root dir:
 
 `docker build -t overgrad-connector .`
 
+## How It Works
+
+Each run loads **every** record for one grad year from the Overgrad API and replaces the previous load for that
+year. Records are written to Google Cloud Storage as Parquet, one folder per run:
+
+```
+gs://<BUCKET>/overgrad/<gcs_folder>/grad_year=<YYYY>/load_id=<YYYYMMDDTHHMMSS>/part-00000.parquet
+```
+
+Schools, custom fields and custom field options are the same for every grad year, so they have no
+`grad_year=` folder and every grad-year run writes to the same place:
+
+```
+gs://<BUCKET>/overgrad/<gcs_folder>/load_id=<YYYYMMDDTHHMMSS>/part-00000.parquet
+```
+
+All columns are written as strings, and nested values (lists and objects) as JSON text; cast them in dbt.
+
+### Universities
+
+Universities are not written as Parquet and are not published by the job. They stay as one ndjson file per
+university, read by the existing external table:
+
+```
+gs://<BUCKET>/overgrad/universities/university__<id>.ndjson
+```
+
+Each run collects the university IDs referenced by the grad year's admissions and followings, lists the files
+already in that folder, and fetches from the API only the universities that don't have a file yet. Existing files
+are never rewritten, so changes to a university in Overgrad after its file was written are not picked up; delete a
+university's file to have the next run fetch it again.
+
+### Publishing to BigQuery
+
+Once every endpoint is written, each one is published to one **native** BigQuery table per endpoint,
+`<GBQ_PROJECT>.<GBQ_DATASET>.<TABLE_NAME_BASE><gcs_folder>` (`TABLE_NAME_BASE` is set in `utils/config.py`), using
+`promote_parquet_partition` from gbq-connector. Every table gets a `load_id` column holding the load each row came
+from.
+
+- **Grad-year data** (students, admissions, followings and the student and admission custom fields)
+  goes to a table partitioned on an added `grad_year` column. A run replaces only its own grad year's partition,
+  in one step, so other years are never touched and runs for different grad years can run at the same time.
+- **Shared data** (schools, custom fields, custom field options) goes to an unpartitioned table that each run
+  replaces whole.
+
+Before publishing, the load's row count is checked against what is currently published for that grad year (or
+the whole table): by default the new load must have between 0.75x and 1.5x as many rows. Set `min_ratio` /
+`max_ratio` on an endpoint in `utils/config.py` to change this. The first load of a grad year has no check. A load
+that fails the check is not published: the table keeps the previous load and the job sends an error notification.
+
+After a table is published, old `load_id` folders are deleted with gbq-connector's `prune_partition_loads`. It keeps
+7 loads (the published one and the 6 before it), any loads newer than the published one, and the load that was
+published before the run.
+
+To roll back a grad year to an older load, publish that load again with the size check turned off:
+
+```python
+from gbq_connector import promote_parquet_partition
+
+promote_parquet_partition(
+    "<older load_id>", "<BUCKET>", "overgrad/students/grad_year=2026",
+    "<GBQ_PROJECT>.<GBQ_DATASET>.<TABLE_NAME_BASE>students", 2026,
+    min_ratio=0, max_ratio=float("inf"),
+)
+```
+
+For shared data, use the prefix without `grad_year=` and pass `None` as the partition value.
+
 ## Running the Job
 
 ### Runtime Arguments
 
-| Flags              | Actions                                                                                                                                                                                                     |
-|--------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `--grad-year`      | REQUIRED - provide a year in a YYYY format; example 2026                                                                                                                                                    |
-| `--recent-updates` | This is the default workflow and it's argument is not needed. It exists to make commands more explicit. This workflow fetches updated records since the most recent updated timestamp in the data warehouse |
-| `--delete-records` | This worklow will compare all of the records in the Overgrad API with the records in the data warehouse; Any records in the data warehouse that is not in the API will be deleted.                          |
-| `--updated-since`  | This workflow will look for updates from a specific date. Date must be entered in a YYYY-MM-DD format; example 2026-01-22                                                                                   |
-| `--max-delete-pct` | Optional; only used with `--delete-records`. If more than this percent of an endpoint's data warehouse records would be deleted, the job aborts without deleting anything. Defaults to 10.                 |
+| Flags         | Actions                                                  |
+|---------------|----------------------------------------------------------|
+| `--grad-year` | REQUIRED - provide a year in a YYYY format; example 2026 |
 
-### Example Run Commands
-
-Running the job requires that the `--grad-year` argument is included.
+### Example Run Command
 
 ```
 docker run --rm -t overgrad-connector --grad-year 2026
 ```
-
-Without any other arguments, the automation runs the `--recent-updates` workflow by default. Since we schedule many different runs of the overgrad-connector, the `--recent-updates` argument exists to make the command more explicit if desired. To run either of the other workflows, just use their flag instead:
-
-```
-docker run --rm -t overgrad-connector --grad-year 2026 --updated-since 2026-01-22
-```
-
-or
-
-```
-docker run --rm -t overgrad-connector --grad-year 2026 --delete-records
-```
-
-If a deletion run aborts because it exceeded the threshold and the deletions are expected, re-run with a higher `--max-delete-pct`:
-
-```
-docker run --rm -t overgrad-connector --grad-year 2026 --delete-records --max-delete-pct 50
-```
-
