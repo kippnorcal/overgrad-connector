@@ -5,9 +5,10 @@ Here is an explanation of the keys for the items in the list below:
         (<TABLE_NAME_BASE><gcs_folder>).
     fields: Set - The columns written to Parquet. Unexpected fields are dropped and missing ones are written as null.
     has_university_id: Bool - Indicates if the data contains University IDs
-    has_grad_year: Bool - Indicates if the API endpoint can be filtered by grad year. Grad-year data (these endpoints,
-        their custom fields, and universities) is published to the grad_year partition of its table; the rest is
-        shared by every grad year and replaces its whole table.
+    has_grad_year: Bool - Indicates if the API endpoint can be filtered by grad year. Grad-year data (these endpoints
+        and their custom fields) is published to the grad_year partition of its table; the rest is shared by every
+        grad year and replaces its whole table. Universities are the exception: they are not written as Parquet but as
+        one ndjson file per university, and only for universities that don't have a file yet.
     nested_fields: List - A list of nested field in the data. This is used to flatten the data. Not all have this.
     min_ratio / max_ratio: Float - Optional. Bounds for the publish row-count check (new rows / published rows).
         Defaults to 0.75 / 1.50.

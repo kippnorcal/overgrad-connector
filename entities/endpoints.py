@@ -44,8 +44,7 @@ def create_endpoint_object(config: dict) -> Endpoint:
         min_ratio=config.get("min_ratio", DEFAULT_MIN_RATIO),
         max_ratio=config.get("max_ratio", DEFAULT_MAX_RATIO),
     )
-    # Universities are fetched from the grad year's admissions and followings, so they belong to the grad year
-    endpoint.partitioned = endpoint.has_grad_year or endpoint.name == "universities"
+    endpoint.partitioned = endpoint.has_grad_year
     endpoint.nested_fields = config.get("nested_fields")
     if config.get("custom_field"):
         custom_field = _create_custom_field_object(config["custom_field"])

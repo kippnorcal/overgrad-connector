@@ -50,14 +50,20 @@ def _process_university_records(
         endpoint: Endpoint,
         api: OvergradAPIFetchRecord,
         university_id_queue: set,
-        buffer: ParquetBuffer,
 ) -> None:
-    for uni_id in university_id_queue:
+    """Write an ndjson file for each queued university that doesn't have one yet; existing files are left as is."""
+    existing_ids = helpers.existing_university_ids(endpoint.gcs_folder)
+    new_ids = sorted({str(uni_id) for uni_id in university_id_queue} - existing_ids)
+    logging.info(
+        f"{len(university_id_queue)} universities referenced, {len(university_id_queue) - len(new_ids)} already "
+        f"stored, {len(new_ids)} to fetch."
+    )
+    for uni_id in new_ids:
         data = api.fetch_record(uni_id)
         data = data.get("data")
-        buffer.add(helpers.clean_record_fields(data, endpoint))
-    buffer.flush()
-    logging.info(f"Loaded {len(university_id_queue)} records from {endpoint.name}")
+        cleaned_record = helpers.clean_record_fields(data, endpoint)
+        helpers.write_university_ndjson(cleaned_record, endpoint.gcs_folder)
+    logging.info(f"Loaded {len(new_ids)} new records from {endpoint.name}")
 
 
 def _setup_endpoints() -> List[Endpoint]:
@@ -78,19 +84,24 @@ def _setup_endpoints() -> List[Endpoint]:
 
 
 def _load_records(endpoints: List[Endpoint], load_id: str) -> List[ParquetBuffer]:
-    """Fetch every endpoint and write it to GCS as Parquet; returns the buffers written, for publishing."""
+    """
+    Fetch every endpoint and write it to GCS as Parquet; returns the buffers written, for publishing.
+    Universities are the exception: new ones are written as ndjson and are not returned.
+    """
     university_id_queue = set()
     buffers = []
 
     for endpoint in endpoints:
         logging.info(f"Loading data from {endpoint.name}")
-        buffer = ParquetBuffer(endpoint, args.grad_year, load_id)
-        buffers.append(buffer)
         if endpoint.name == "universities":
+            # Universities stay as one ndjson file per university (external table), not Parquet, so they are
+            # not published with the other endpoints
             logging.info(f"Loading {len(university_id_queue)} university IDs from queue.")
             api = OvergradAPIFetchRecord(endpoint.name)
-            _process_university_records(endpoint, api, university_id_queue, buffer)
+            _process_university_records(endpoint, api, university_id_queue)
         else:
+            buffer = ParquetBuffer(endpoint, args.grad_year, load_id)
+            buffers.append(buffer)
             custom_field_buffer = None
             if endpoint.custom_field is not None:
                 custom_field_buffer = ParquetBuffer(endpoint.custom_field, args.grad_year, load_id)

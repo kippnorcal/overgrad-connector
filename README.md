@@ -64,6 +64,20 @@ gs://<BUCKET>/overgrad/<gcs_folder>/load_id=<YYYYMMDDTHHMMSS>/part-00000.parquet
 
 All columns are written as strings, and nested values (lists and objects) as JSON text; cast them in dbt.
 
+### Universities
+
+Universities are not written as Parquet and are not published by the job. They stay as one ndjson file per
+university, read by the existing external table:
+
+```
+gs://<BUCKET>/overgrad/universities/university__<id>.ndjson
+```
+
+Each run collects the university IDs referenced by the grad year's admissions and followings, lists the files
+already in that folder, and fetches from the API only the universities that don't have a file yet. Existing files
+are never rewritten, so changes to a university in Overgrad after its file was written are not picked up; delete a
+university's file to have the next run fetch it again.
+
 ### Publishing to BigQuery
 
 Once every endpoint is written, each one is published to one **native** BigQuery table per endpoint,
@@ -71,7 +85,7 @@ Once every endpoint is written, each one is published to one **native** BigQuery
 `promote_parquet_partition` from gbq-connector. Every table gets a `load_id` column holding the load each row came
 from.
 
-- **Grad-year data** (students, admissions, followings, universities and the student and admission custom fields)
+- **Grad-year data** (students, admissions, followings and the student and admission custom fields)
   goes to a table partitioned on an added `grad_year` column. A run replaces only its own grad year's partition,
   in one step, so other years are never touched and runs for different grad years can run at the same time.
 - **Shared data** (schools, custom fields, custom field options) goes to an unpartitioned table that each run
